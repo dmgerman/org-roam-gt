@@ -91,12 +91,16 @@ own searches and clobbers it, which is how the scan loop once failed to
 terminate.
 
 `org-roam-gt-list.el` installs no advice on org-roam at all — it only reads
-`org-roam-node-list`. The one advice it does install is `:after` on
-`tabulated-list-sort`, guarded by `derived-mode-p`, because sorting by
-clicking a column header never passes through a command of the mode and is
-otherwise unobservable for state persistence. The mode installs it (not
-the file at load time, which melpazoid flags), and
-`org-roam-gt-list-unload-function` removes it. Columns and filters are each a
+`org-roam-node-list`. It installs three advices on `tabulated-list`, all
+`:after` and guarded by `derived-mode-p`. One is on `tabulated-list-sort`,
+because sorting by clicking a column header never passes through a command
+of the mode and is otherwise unobservable for state persistence. The other
+two, on `tabulated-list-print` and `tabulated-list-init-header`, rescale the
+`:align-to` column stops to the buffer's `text-scale-mode` factor (also run
+from a buffer-local `text-scale-mode-hook`): the stops count unscaled frame
+columns, so without this the columns drift apart when the text is scaled.
+The mode installs them (not the file at load time, which melpazoid flags),
+and `org-roam-gt-list-unload-function` removes them. Columns and filters are each a
 plain alist registry (`org-roam-gt-list-column-alist`,
 `org-roam-gt-list-filter-alist`); `org-roam-gt-list-columns` selects a subset
 of the column registry *and* its left-to-right order, so showing, hiding, and

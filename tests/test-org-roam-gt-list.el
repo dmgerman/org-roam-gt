@@ -1046,7 +1046,121 @@ the node renderable."
                                    'tabulated-list-sort)
                   :not :to-be-truthy))
       (advice-add 'tabulated-list-sort :after
+                  #'org-roam-gt-list--tabulated-sort-observer)))
+
+  (it "removes the text-scaling advice when unloaded"
+    (advice-add 'tabulated-list-print :after #'org-roam-gt-list--rescale)
+    (advice-add 'tabulated-list-init-header :after #'org-roam-gt-list--rescale)
+    (unwind-protect
+        (progn
+          (org-roam-gt-list-unload-function)
+          (expect (advice-member-p #'org-roam-gt-list--rescale
+                                   'tabulated-list-print)
+                  :not :to-be-truthy)
+          (expect (advice-member-p #'org-roam-gt-list--rescale
+                                   'tabulated-list-init-header)
+                  :not :to-be-truthy))
+      (advice-add 'tabulated-list-sort :after
                   #'org-roam-gt-list--tabulated-sort-observer))))
+
+;;; Text scaling
+
+(defun org-roam-gt-test-list--stops (object)
+  "Return the :align-to values of the display specs in OBJECT, in order.
+OBJECT is a string, or nil for the current buffer."
+  (let ((end (if object (length object) (point-max))))
+    (cl-loop for pos = (if object 0 (point-min))
+             then (next-single-property-change pos 'display object end)
+             while (< pos end)
+             for spec = (get-text-property pos 'display object)
+             when (eq (car-safe spec) 'space)
+             collect (plist-get (cdr spec) :align-to))))
+
+(defun org-roam-gt-test-list--spaced (&rest stops)
+  "Return a string of cells separated by spaces aligned to STOPS."
+  (mapconcat (lambda (stop)
+               (concat "cell"
+                       (propertize " " 'display `(space :align-to ,stop))))
+             stops ""))
+
+(describe "org-roam-gt-list text scaling"
+
+  (it "scales a row's column stops"
+    (let ((s (org-roam-gt-test-list--spaced 10 20)))
+      (org-roam-gt-list--scale-stops s 1.5)
+      (expect (org-roam-gt-test-list--stops s) :to-equal '(15.0 30.0))))
+
+  (it "scales a header stop but not its line-number offset"
+    (let ((s (propertize " " 'display
+                         '(space :align-to (+ header-line-indent-width 10)))))
+      (org-roam-gt-list--scale-stops s 2.0)
+      (expect (org-roam-gt-test-list--stops s)
+              :to-equal '((+ header-line-indent-width 20.0)))))
+
+  (it "rescales from the original stops rather than compounding"
+    (let ((s (org-roam-gt-test-list--spaced 10 20)))
+      (org-roam-gt-list--scale-stops s 2.0)
+      (org-roam-gt-list--scale-stops s 3.0)
+      (expect (org-roam-gt-test-list--stops s) :to-equal '(30.0 60.0))
+      (org-roam-gt-list--scale-stops s 1.0)
+      (expect (org-roam-gt-test-list--stops s) :to-equal '(10.0 20.0))))
+
+  (it "leaves display properties that are not column stops alone"
+    (let ((s (concat (propertize "x" 'display "y")
+                     (propertize " " 'display '(space :width 3)))))
+      (org-roam-gt-list--scale-stops s 2.0)
+      (expect (get-text-property 0 'display s) :to-equal "y")
+      (expect (get-text-property 1 'display s) :to-equal '(space :width 3))))
+
+  (it "scales the stops in a buffer"
+    (with-temp-buffer
+      (insert (org-roam-gt-test-list--spaced 4 8))
+      (org-roam-gt-list--scale-stops nil 2.0)
+      (expect (org-roam-gt-test-list--stops nil) :to-equal '(8.0 16.0))))
+
+  (it "rescales the rows and the header of a list buffer to the text scale"
+    (let ((org-roam-gt-list--state nil)
+          (org-roam-gt-list--state-loaded t))
+      (org-roam-gt-test-list--with-nodes
+          (list (org-roam-gt-test-list--node :id "a" :title "Alpha")
+                (org-roam-gt-test-list--node :id "b" :title "Beta"))
+        (tabulated-list-print t)
+        (let ((rows (org-roam-gt-test-list--stops nil))
+              (header (org-roam-gt-test-list--stops
+                       (seq-find #'stringp (cdr header-line-format)))))
+          (cl-letf (((symbol-function 'org-roam-gt-list--scale-ratio)
+                     (lambda () 2.0)))
+            (org-roam-gt-list--rescale))
+          (expect (org-roam-gt-test-list--stops nil)
+                  :to-equal (mapcar (lambda (n) (* n 2.0)) rows))
+          (expect (org-roam-gt-test-list--stops
+                   (seq-find #'stringp (cdr header-line-format)))
+                  :to-equal (mapcar (lambda (stop)
+                                      (if (numberp stop)
+                                          (* stop 2.0)
+                                        `(+ ,(nth 1 stop) ,(* (nth 2 stop) 2.0))))
+                                    header))))))
+
+  (it "rescales when the text scale changes and after printing"
+    (let ((org-roam-gt-list--state nil)
+          (org-roam-gt-list--state-loaded t))
+      (org-roam-gt-test-list--with-nodes nil
+        (expect (memq #'org-roam-gt-list--rescale text-scale-mode-hook)
+                :to-be-truthy)
+        (expect (advice-member-p #'org-roam-gt-list--rescale
+                                 'tabulated-list-print)
+                :to-be-truthy)
+        (expect (advice-member-p #'org-roam-gt-list--rescale
+                                 'tabulated-list-init-header)
+                :to-be-truthy))))
+
+  (it "does nothing outside a list buffer"
+    (with-temp-buffer
+      (insert (org-roam-gt-test-list--spaced 4))
+      (cl-letf (((symbol-function 'org-roam-gt-list--scale-ratio)
+                 (lambda () 2.0)))
+        (org-roam-gt-list--rescale))
+      (expect (org-roam-gt-test-list--stops nil) :to-equal '(4)))))
 
 (provide 'test-org-roam-gt-list)
 

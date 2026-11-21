@@ -469,6 +469,18 @@ first time this shipped with `#tag #tag`.
   `derived-mode-p`. Sorting by clicking a column header never passes through
   a command of this mode, so it is the only place the new sort key can be
   observed for state persistence.
+- **Column stops are rescaled under `text-scale-mode`.** `tabulated-list`
+  aligns columns with `(space :align-to N)` in the rows and
+  `(space :align-to (+ header-line-indent-width N))` in the header, N in
+  the frame's canonical character width, which text scaling does not
+  change; cells then overrun their stops and every row shifts differently.
+  `--rescale` multiplies each N by `default-font-width / frame-char-width`,
+  keeping the original in the `org-roam-gt-list-stop` text property so a
+  rescale never compounds. It runs `:after` `tabulated-list-print` and
+  `tabulated-list-init-header` (installed by the mode, guarded by
+  `derived-mode-p`, removed on unload) and from a buffer-local
+  `text-scale-mode-hook`. `(N . default)` is not an alternative: that unit
+  is not characters of the scaled font.
 - **Filter readers offer only what the cached nodes carry**, not everything
   the database could hold. A tag on no displayed node is not a useful
   candidate and would produce an empty buffer with no indication why.
