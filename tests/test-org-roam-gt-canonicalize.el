@@ -158,15 +158,82 @@ So <root>/papers/one.org is also reachable as
             :to-be-truthy)
     (expect (advice-member-p #'org-roam-gt-canonicalize-file-argument 'org-roam-db-update-file)
             :to-be-truthy)
-    (expect (advice-member-p #'org-roam-gt-canonicalize-file-argument 'org-roam-db-clear-file)
+    (expect (advice-member-p #'org-roam-gt-clear-file-preferring-canonical 'org-roam-db-clear-file)
             :to-be-truthy)
     (org-roam-gt-canonicalize--disable)
     (expect (advice-member-p #'org-roam-gt-deduplicate-files 'org-roam-list-files)
             :to-be nil)
     (expect (advice-member-p #'org-roam-gt-canonicalize-file-argument 'org-roam-db-update-file)
             :to-be nil)
-    (expect (advice-member-p #'org-roam-gt-canonicalize-file-argument 'org-roam-db-clear-file)
+    (expect (advice-member-p #'org-roam-gt-clear-file-preferring-canonical 'org-roam-db-clear-file)
             :to-be nil)))
+
+(defmacro org-roam-gt-test-with-linked-db (&rest body)
+  "Run BODY in the linked tree with its own database and an ID node in one.org.
+The node lives at papers/one.org, so it is reachable through both paths."
+  (declare (indent 0))
+  `(org-roam-gt-test-with-linked-tree
+     (let ((org-roam-db-location (expand-file-name "org-roam.db" base))
+           (org-id-locations-file (expand-file-name "org-id-locations" base))
+           (org-id-locations nil)
+           (org-id-track-globally nil))
+       (with-temp-file (expand-file-name "papers/one.org" root)
+         (insert "* PAPER one\n:PROPERTIES:\n:ID:       paper-one\n:END:\n"))
+       (unwind-protect
+           (progn ,@body)
+         (org-roam-db--close)
+         (org-roam-gt-canonicalize--disable)))))
+
+(defun org-roam-gt-test--node-file (id)
+  "Return the file the database records for node ID, or nil."
+  (caar (org-roam-db-query [:select file :from nodes :where (= id $s1)] id)))
+
+(defun org-roam-gt-test--db-files ()
+  "Return the files the database has rows for."
+  (mapcar #'car (org-roam-db-query [:select file :from files])))
+
+(describe "org-roam-gt-canonicalize-file-argument"
+
+  (it "keeps the node across syncs that clear a stale alias row"
+    (org-roam-gt-test-with-linked-db
+      (let ((canonical (expand-file-name "papers/one.org" root))
+            (alias (org-roam-gt-test--alias-path root)))
+        ;; Without canonicalization both paths are indexed: the stale
+        ;; state a database written before org-roam-gt-mode is left in.
+        (org-roam-gt-canonicalize--disable)
+        (org-roam-db-sync 'force)
+        (expect (org-roam-gt-test--db-files) :to-contain alias)
+        (org-roam-gt-canonicalize--enable)
+        (dotimes (_ 2)
+          (org-roam-db-sync)
+          (expect (org-roam-gt-test--node-file "paper-one") :to-equal canonical)
+          (expect (org-roam-gt-test--db-files) :to-contain canonical)
+          (expect (org-roam-gt-test--db-files) :not :to-contain alias)))))
+
+  (it "moves a node that had landed on the alias row to the canonical path"
+    (org-roam-gt-test-with-linked-db
+      (let ((canonical (expand-file-name "papers/one.org" root))
+            (alias (org-roam-gt-test--alias-path root)))
+        (org-roam-gt-canonicalize--disable)
+        (org-roam-db-sync 'force)
+        ;; Whichever path got the node, put it on the alias.
+        (org-roam-db-clear-file canonical)
+        (org-roam-db-clear-file alias)
+        (org-roam-db-update-file alias)
+        (org-roam-db-update-file canonical)
+        (expect (org-roam-gt-test--node-file "paper-one") :to-equal alias)
+        (org-roam-gt-canonicalize--enable)
+        (org-roam-db-sync)
+        (expect (org-roam-gt-test--node-file "paper-one") :to-equal canonical))))
+
+  (it "clears the canonical rows when a file is removed through its alias"
+    (org-roam-gt-test-with-linked-db
+      (let ((canonical (expand-file-name "papers/one.org" root)))
+        (org-roam-gt-canonicalize--enable)
+        (org-roam-db-sync 'force)
+        (expect (org-roam-gt-test--db-files) :to-contain canonical)
+        (org-roam-db-clear-file (org-roam-gt-test--alias-path root))
+        (expect (org-roam-gt-test--db-files) :not :to-contain canonical)))))
 
 ;;; Inherited ROAM_EXCLUDE
 

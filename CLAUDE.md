@@ -65,9 +65,12 @@ live in the standard `org-roam-capture-templates` variable unchanged.
 
 `org-roam-gt.el` also installs three pieces of advice giving each file one
 path: `:filter-return` on `org-roam-list-files` collapses symlink aliases, and
-`:filter-args` on `org-roam-db-update-file` / `org-roam-db-clear-file`
-canonicalizes their file argument. Both directions are needed — fixing only the
-listing lets a save through an alias path reintroduce the duplicate. The
+`:filter-args` on `org-roam-db-update-file` canonicalizes its file argument,
+and `:around` on `org-roam-db-clear-file` does the same unless the path has
+rows of its own. Both directions are needed — fixing only the
+listing lets a save through an alias path reintroduce the duplicate. A stale
+alias row must be cleared as it is (then the canonical file re-indexed):
+canonicalizing it deletes the canonical rows and nodes on every other sync. The
 canonical path is the physical one when it is inside `org-roam-directory`,
 otherwise the in-tree path is kept (rewriting would push the file out of scope).
 

@@ -485,6 +485,11 @@ directions:
   their file argument, so visiting a file through an alias path and
   saving it records the canonical path rather than reintroducing the
   duplicate the sweep just removed.
+- A row already recorded under an alias path, left by a database written
+  before canonicalization or with it disabled, is cleared under that
+  path, and the canonical file is re-indexed.  Rewriting it to the
+  canonical path would delete the canonical file's rows and nodes on
+  every other sync, while the alias row stayed behind.
 
 The canonical path is the physical location when it lies inside
 ~org-roam-directory~.  When it lies outside — a link such as

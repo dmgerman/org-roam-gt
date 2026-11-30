@@ -613,6 +613,11 @@ directions:
      their file argument, so visiting a file through an alias path and
      saving it records the canonical path rather than reintroducing the
      duplicate the sweep just removed.
+   • A row already recorded under an alias path, left by a database
+     written before canonicalization or with it disabled, is cleared
+     under that path, and the canonical file is re-indexed.  Rewriting
+     it to the canonical path would delete the canonical file's rows and
+     nodes on every other sync, while the alias row stayed behind.
 
    The canonical path is the physical location when it lies inside
 ‘org-roam-directory’.  When it lies outside — a link such as
@@ -1171,23 +1176,23 @@ Node: Template body loaded from a file18337
 Node: create-file guard19421
 Node: Refiling to a capture target20964
 Node: One path per file23512
-Node: Directory renames and deletions25715
-Node: Bookmarks that follow a node27391
-Node: Citations without a whole-buffer parse28981
-Node: Speed commands30758
-Node: Faster node search31432
-Node: Node list buffer32274
-Node: What each row shows33783
-Node: Finding what you want37443
-Ref: Sorting37627
-Ref: Searching37817
-Ref: Searching by scheduled date or deadline41058
-Node: Keys43417
-Node: Saving a view you use often45009
-Node: Choosing the columns46400
-Node: Adding your own search condition47339
-Node: Development48444
-Node: MELPA submission49298
+Node: Directory renames and deletions26065
+Node: Bookmarks that follow a node27741
+Node: Citations without a whole-buffer parse29331
+Node: Speed commands31108
+Node: Faster node search31782
+Node: Node list buffer32624
+Node: What each row shows34133
+Node: Finding what you want37793
+Ref: Sorting37977
+Ref: Searching38167
+Ref: Searching by scheduled date or deadline41408
+Node: Keys43767
+Node: Saving a view you use often45359
+Node: Choosing the columns46750
+Node: Adding your own search condition47689
+Node: Development48794
+Node: MELPA submission49648
 
 End Tag Table
 

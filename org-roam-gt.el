@@ -429,6 +429,43 @@ the duplicate the file sweep just removed would reappear."
           (cons (org-roam-gt-canonical-file path) (cdr args))
         args))))
 
+(defun org-roam-gt--db-has-file-p (file)
+  "Return non-nil when the database has a row recorded under FILE itself."
+  (org-roam-db-query [:select file :from files :where (= file $s1)] file))
+
+(defun org-roam-gt-clear-file-preferring-canonical (orig-fn &optional file)
+  "Clear FILE through ORIG-FN without ever losing its canonical path.
+
+Around advice for `org-roam-db-clear-file'.  A path with no row of
+its own is canonicalized, so deleting a file through an alias clears
+the rows recorded under its canonical path.
+
+A path that does have rows of its own is a stale alias: recorded
+before canonicalization existed, or while it was disabled.  The sync
+clears it because the listing no longer reports it.  Rewriting it to
+the canonical path would delete the canonical file's rows, and its
+nodes with them, while the alias row survived to be cleared the same
+way on the next sync, so the nodes would disappear on every other
+sync.  The alias row is cleared as it is instead, and the canonical
+file is then re-indexed, since anything that had landed on the alias
+row is gone and the canonical path is the one that must hold it."
+  (let* ((path (or file (buffer-file-name (buffer-base-buffer))))
+         (canonical (and org-roam-gt-enable-path-canonicalization
+                         (stringp path)
+                         (org-roam-gt-canonical-file path))))
+    (cond
+     ((or (null canonical) (string= canonical path))
+      (funcall orig-fn file))
+     ((org-roam-gt--db-has-file-p path)
+      (funcall orig-fn path)
+      (when (and (file-exists-p canonical) (org-roam-file-p canonical))
+        ;; Its hash is unchanged, so only clearing it first makes
+        ;; `org-roam-db-update-file' index it again.
+        (funcall orig-fn canonical)
+        (org-roam-db-update-file canonical)))
+     (t
+      (funcall orig-fn canonical)))))
+
 (defun org-roam-gt-report-aliased-files ()
   "Report files reachable by more than one path under `org-roam-directory'.
 
@@ -603,13 +640,13 @@ index time — and therefore appear nowhere in it — are still found."
   "Install the path-canonicalization advice."
   (advice-add 'org-roam-list-files :filter-return #'org-roam-gt-deduplicate-files)
   (advice-add 'org-roam-db-update-file :filter-args #'org-roam-gt-canonicalize-file-argument)
-  (advice-add 'org-roam-db-clear-file :filter-args #'org-roam-gt-canonicalize-file-argument))
+  (advice-add 'org-roam-db-clear-file :around #'org-roam-gt-clear-file-preferring-canonical))
 
 (defun org-roam-gt-canonicalize--disable ()
   "Remove the path-canonicalization advice."
   (advice-remove 'org-roam-list-files #'org-roam-gt-deduplicate-files)
   (advice-remove 'org-roam-db-update-file #'org-roam-gt-canonicalize-file-argument)
-  (advice-remove 'org-roam-db-clear-file #'org-roam-gt-canonicalize-file-argument))
+  (advice-remove 'org-roam-db-clear-file #'org-roam-gt-clear-file-preferring-canonical))
 
 ;;; Inherited ROAM_EXCLUDE
 
